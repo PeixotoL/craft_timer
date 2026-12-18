@@ -1,0 +1,31 @@
+/* Base tactile styling and mobile touch optimizations */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  background-color: #FAF7F2;
+  color: #2C2A29;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  overscroll-behavior-y: none;
+}
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+/* Subtle woven texture pattern for header accent */
+.linen-pattern {
+  background-image: radial-gradient(#E6DFD3 0.75px, transparent 0.75px);
+  background-size: 14px 14px;
+}
+/* Prevent text selection during hold-to-stop interaction */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+.pulse-dot {
+  animation: pulseDot 1.6s infinite ease-in-out;
+}
