@@ -535,7 +535,7 @@
     els.activeCountBadge.textContent = String(activeProjects.length);
     els.finishedCountBadge.textContent = String(finishedProjects.length);
 
-    const tabBaseClass = 'min-w-0 justify-center whitespace-nowrap px-1 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-sm font-semibold transition flex items-center gap-1 sm:gap-1.5';
+    const tabBaseClass = 'min-w-0 min-h-11 justify-center whitespace-nowrap touch-manipulation px-1 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-sm font-semibold transition flex items-center gap-1 sm:gap-1.5';
     [
       [els.tabActive, 'active'],
       [els.tabFinished, 'finished'],
@@ -667,7 +667,7 @@
   }
 
   function getSummarySegments(nowMs) {
-    return state.projects.flatMap(project => {
+    return state.projects.reduce((segments, project) => {
       const completed = project.sessions.map(session => ({
         projectId: project.id,
         start: session.start,
@@ -681,8 +681,9 @@
           end: nowMs
         });
       }
-      return completed;
-    });
+      completed.forEach(segment => segments.push(segment));
+      return segments;
+    }, []);
   }
 
   function getTimeOverlapMs(start, end, rangeStart, rangeEnd) {
@@ -832,7 +833,12 @@
       ['Crochet', '#C86D51'],
       ['Other', '#B99559']
     ];
-    const highestTypeCount = Math.max(...Object.values(data.projectCounts), 1);
+    const highestTypeCount = Math.max(
+      data.projectCounts.Knitting,
+      data.projectCounts.Crochet,
+      data.projectCounts.Other,
+      1
+    );
     const countBars = projectTypes.map(([type, color]) => {
       const count = data.projectCounts[type];
       return `
