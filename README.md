@@ -9,6 +9,10 @@ StitchClock is a browser-based craft timer for organizing projects and tracking 
 - `assets/js/app.js` contains application behavior and local state management.
 - `assets/js/tailwind.config.js` contains the Tailwind theme configuration.
 
+## Summary
+
+The Summary tab reports tracked time and project activity for this year, the last 30 or 90 days, or an inclusive custom date range. Time is attributed to the dates when each session took place; currently running sessions are included and refresh periodically. Charts group activity by day, week, month, or year depending on the selected range.
+
 ## Run locally
 
 Open `index.html` directly, or serve the project directory with a local static server:

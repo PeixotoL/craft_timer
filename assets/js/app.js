@@ -25,7 +25,10 @@
 
   let settings = {
     tapGuardEnabled: true,
-    currentTab: 'active' // 'active' | 'finished'
+    currentTab: 'active', // 'active' | 'finished' | 'summary'
+    summaryRange: 'year',
+    summaryStartDate: '',
+    summaryEndDate: ''
   };
 
   // Transient UI State
@@ -54,8 +57,14 @@
     projectList: document.getElementById('projectList'),
     tabActive: document.getElementById('tabActive'),
     tabFinished: document.getElementById('tabFinished'),
+    tabSummary: document.getElementById('tabSummary'),
     activeCountBadge: document.getElementById('activeCountBadge'),
     finishedCountBadge: document.getElementById('finishedCountBadge'),
+    summaryControls: document.getElementById('summaryControls'),
+    summaryRangeSelect: document.getElementById('summaryRangeSelect'),
+    customSummaryDates: document.getElementById('customSummaryDates'),
+    summaryStartDate: document.getElementById('summaryStartDate'),
+    summaryEndDate: document.getElementById('summaryEndDate'),
     openNewProjectBtn: document.getElementById('openNewProjectBtn'),
     newProjectModal: document.getElementById('newProjectModal'),
     closeNewProjectModal: document.getElementById('closeNewProjectModal'),
@@ -467,6 +476,8 @@
   // Live Display Sync Loop + Page Visibility Sync
   // =========================================================================
 
+  let lastSummaryRenderAt = 0;
+
   function syncLiveTimers() {
     const activeProj = getActiveProject();
 
@@ -477,6 +488,10 @@
 
     els.activeDock.classList.remove('hidden');
     const now = Date.now();
+    if (settings.currentTab === 'summary' && now - lastSummaryRenderAt >= 5000) {
+      els.projectList.innerHTML = renderSummary();
+      lastSummaryRenderAt = now;
+    }
     const sessionElapsedMs = Math.max(0, now - activeProj.activeSessionStart);
     const globalElapsedMs = activeProj.totalElapsedMs + sessionElapsedMs;
 
@@ -520,36 +535,46 @@
     els.activeCountBadge.textContent = String(activeProjects.length);
     els.finishedCountBadge.textContent = String(finishedProjects.length);
 
-    // Tab styling
-    if (settings.currentTab === 'active') {
-      els.tabActive.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 bg-white text-charcoal shadow-sm';
-      els.tabActive.setAttribute('aria-selected', 'true');
-      els.tabFinished.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 text-warmGray hover:text-charcoal';
-      els.tabFinished.setAttribute('aria-selected', 'false');
-    } else {
-      els.tabFinished.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 bg-white text-charcoal shadow-sm';
-      els.tabFinished.setAttribute('aria-selected', 'true');
-      els.tabActive.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 text-warmGray hover:text-charcoal';
-      els.tabActive.setAttribute('aria-selected', 'false');
-    }
-
-    const listToRender = settings.currentTab === 'active' ? activeProjects : finishedProjects;
-
-    // Sort active projects so currently running project appears right at the top
-    const sortedList = [...listToRender].sort((a, b) => {
-      const aRunning = typeof a.activeSessionStart === 'number' ? 1 : 0;
-      const bRunning = typeof b.activeSessionStart === 'number' ? 1 : 0;
-      if (aRunning !== bRunning) return bRunning - aRunning;
-      if (settings.currentTab === 'finished') {
-        return new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0);
-      }
-      return 0;
+    const tabBaseClass = 'min-w-0 justify-center whitespace-nowrap px-1 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-sm font-semibold transition flex items-center gap-1 sm:gap-1.5';
+    [
+      [els.tabActive, 'active'],
+      [els.tabFinished, 'finished'],
+      [els.tabSummary, 'summary']
+    ].forEach(([tab, tabName]) => {
+      const selected = settings.currentTab === tabName;
+      tab.className = `${tabBaseClass} ${selected
+        ? 'bg-white text-charcoal shadow-sm'
+        : 'text-warmGray hover:text-charcoal'}`;
+      tab.setAttribute('aria-selected', String(selected));
     });
 
-    if (sortedList.length === 0) {
-      els.projectList.innerHTML = renderEmptyState(settings.currentTab);
+    const showingSummary = settings.currentTab === 'summary';
+    els.summaryControls.classList.toggle('hidden', !showingSummary);
+    els.customSummaryDates.classList.toggle('hidden', settings.summaryRange !== 'custom');
+    els.projectList.setAttribute('aria-live', showingSummary ? 'off' : 'polite');
+
+    if (showingSummary) {
+      els.projectList.innerHTML = renderSummary();
+      lastSummaryRenderAt = Date.now();
     } else {
-      els.projectList.innerHTML = sortedList.map(renderProjectCard).join('');
+      const listToRender = settings.currentTab === 'active' ? activeProjects : finishedProjects;
+
+      // Sort active projects so currently running project appears right at the top
+      const sortedList = [...listToRender].sort((a, b) => {
+        const aRunning = typeof a.activeSessionStart === 'number' ? 1 : 0;
+        const bRunning = typeof b.activeSessionStart === 'number' ? 1 : 0;
+        if (aRunning !== bRunning) return bRunning - aRunning;
+        if (settings.currentTab === 'finished') {
+          return new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0);
+        }
+        return 0;
+      });
+
+      if (sortedList.length === 0) {
+        els.projectList.innerHTML = renderEmptyState(settings.currentTab);
+      } else {
+        els.projectList.innerHTML = sortedList.map(renderProjectCard).join('');
+      }
     }
 
     updateTapGuardUI();
@@ -578,6 +603,300 @@
         <div class="w-14 h-14 rounded-2xl bg-linenDark text-warmGray mx-auto flex items-center justify-center text-2xl mb-3">✨</div>
         <h3 class="font-serif text-lg font-bold text-charcoal">No Finished Projects Yet</h3>
         <p class="text-sm text-warmGray mt-1 max-w-xs mx-auto">When you bind off or weave in your final ends, finish a project to lock its lifetime stats here.</p>
+      </div>
+    `;
+  }
+
+  function parseSummaryDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    if (!match) return null;
+
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (
+      date.getFullYear() !== Number(match[1]) ||
+      date.getMonth() !== Number(match[2]) - 1 ||
+      date.getDate() !== Number(match[3])
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  function formatDateInput(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  function getSummaryPeriod(now = new Date()) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endDate = new Date(today);
+    endDate.setDate(endDate.getDate() + 1);
+    let startDate;
+
+    if (settings.summaryRange === 'year') {
+      startDate = new Date(today.getFullYear(), 0, 1);
+    } else if (settings.summaryRange === 'last30' || settings.summaryRange === 'last90') {
+      startDate = new Date(today);
+      startDate.setDate(startDate.getDate() - (settings.summaryRange === 'last30' ? 29 : 89));
+    } else if (settings.summaryRange === 'custom') {
+      startDate = parseSummaryDate(settings.summaryStartDate);
+      const inclusiveEndDate = parseSummaryDate(settings.summaryEndDate);
+      if (!startDate || !inclusiveEndDate || inclusiveEndDate < startDate) return null;
+      endDate.setTime(inclusiveEndDate.getTime());
+      endDate.setDate(endDate.getDate() + 1);
+    } else {
+      startDate = new Date(today.getFullYear(), 0, 1);
+    }
+
+    const startUtc = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+    const endUtc = Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+    const days = Math.round((endUtc - startUtc) / 86400000);
+    const lastDate = new Date(endDate);
+    lastDate.setDate(lastDate.getDate() - 1);
+
+    return {
+      startDate,
+      endDate,
+      startMs: startDate.getTime(),
+      endMs: endDate.getTime(),
+      days,
+      label: `${startDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} – ${lastDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+    };
+  }
+
+  function getSummarySegments(nowMs) {
+    return state.projects.flatMap(project => {
+      const completed = project.sessions.map(session => ({
+        projectId: project.id,
+        start: session.start,
+        end: Math.min(session.end, nowMs)
+      }));
+
+      if (typeof project.activeSessionStart === 'number' && !project.isFinished) {
+        completed.push({
+          projectId: project.id,
+          start: project.activeSessionStart,
+          end: nowMs
+        });
+      }
+      return completed;
+    });
+  }
+
+  function getTimeOverlapMs(start, end, rangeStart, rangeEnd) {
+    return Math.max(0, Math.min(end, rangeEnd) - Math.max(start, rangeStart));
+  }
+
+  function getSummaryBuckets(period) {
+    const granularity = period.days <= 31
+      ? 'day'
+      : period.days <= 90
+      ? 'week'
+      : period.days <= 366
+      ? 'month'
+      : 'year';
+    const buckets = [];
+    let cursor = new Date(period.startDate);
+
+    while (cursor < period.endDate) {
+      const next = new Date(cursor);
+      if (granularity === 'day') {
+        next.setDate(next.getDate() + 1);
+      } else if (granularity === 'week') {
+        next.setDate(next.getDate() + 7);
+      } else if (granularity === 'month') {
+        next.setMonth(next.getMonth() + 1, 1);
+      } else {
+        next.setFullYear(next.getFullYear() + 1, 0, 1);
+      }
+
+      const bucketEnd = next < period.endDate ? next : new Date(period.endDate);
+      const label = granularity === 'year'
+        ? String(cursor.getFullYear())
+        : granularity === 'month'
+        ? cursor.toLocaleDateString(undefined, { month: 'short' })
+        : cursor.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      buckets.push({
+        start: cursor.getTime(),
+        end: bucketEnd.getTime(),
+        label,
+        durationMs: 0
+      });
+      cursor = bucketEnd;
+    }
+
+    return { granularity, buckets };
+  }
+
+  function getSummaryData(period, nowMs) {
+    const projectsById = new Map(state.projects.map(project => [project.id, project]));
+    const segments = getSummarySegments(nowMs);
+    const projectTimes = new Map(state.projects.map(project => [project.id, 0]));
+    const { granularity, buckets } = getSummaryBuckets(period);
+
+    segments.forEach(segment => {
+      const durationMs = getTimeOverlapMs(segment.start, segment.end, period.startMs, period.endMs);
+      if (durationMs <= 0) return;
+      projectTimes.set(segment.projectId, (projectTimes.get(segment.projectId) || 0) + durationMs);
+
+      buckets.forEach(bucket => {
+        bucket.durationMs += getTimeOverlapMs(segment.start, segment.end, bucket.start, bucket.end);
+      });
+    });
+
+    const projects = Array.from(projectTimes, ([id, durationMs]) => ({
+      project: projectsById.get(id),
+      durationMs
+    })).filter(entry => entry.project && entry.durationMs > 0);
+
+    const projectCounts = { Knitting: 0, Crochet: 0, Other: 0 };
+    projects.forEach(({ project }) => {
+      const craftType = ['Knitting', 'Crochet', 'Other'].includes(project.craftType) ? project.craftType : 'Other';
+      projectCounts[craftType] += 1;
+    });
+
+    return {
+      projects,
+      projectCounts,
+      buckets,
+      granularity,
+      totalMs: projects.reduce((total, entry) => total + entry.durationMs, 0)
+    };
+  }
+
+  function renderSummaryTimeChart(buckets, granularity) {
+    const width = 640;
+    const height = 220;
+    const left = 46;
+    const right = 12;
+    const top = 18;
+    const plotHeight = 145;
+    const plotWidth = width - left - right;
+    const maxDuration = Math.max(...buckets.map(bucket => bucket.durationMs), 0);
+    const scaleMax = maxDuration > 0 ? maxDuration : 3600000;
+    const slotWidth = plotWidth / Math.max(buckets.length, 1);
+    const barWidth = Math.min(36, Math.max(2, slotWidth * 0.62));
+    const labelStep = Math.max(1, Math.ceil(buckets.length / 7));
+    const gridLines = [0, 0.5, 1].map(fraction => {
+      const y = top + plotHeight * (1 - fraction);
+      const hours = (scaleMax * fraction / 3600000).toFixed(fraction === 0 ? 0 : 1);
+      return `
+        <line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#E6DFD3" stroke-dasharray="3 4" />
+        <text x="${left - 7}" y="${y + 3}" text-anchor="end" fill="#6E6964" font-size="10">${hours}h</text>
+      `;
+    }).join('');
+    const bars = buckets.map((bucket, index) => {
+      const barHeight = bucket.durationMs > 0 ? Math.max(1, bucket.durationMs / scaleMax * plotHeight) : 0;
+      const x = left + index * slotWidth + (slotWidth - barWidth) / 2;
+      const y = top + plotHeight - barHeight;
+      const label = `${bucket.label}: ${formatDurationHMS(bucket.durationMs)}`;
+      const showLabel = index % labelStep === 0 || index === buckets.length - 1;
+      const labelX = left + index * slotWidth + slotWidth / 2;
+      return `
+        <g>
+          <title>${escapeHtml(label)}</title>
+          <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" rx="3" fill="#557A66" />
+          ${showLabel ? `<text x="${labelX}" y="${top + plotHeight + 20}" text-anchor="middle" fill="#6E6964" font-size="10">${escapeHtml(bucket.label)}</text>` : ''}
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <svg class="w-full h-auto" viewBox="0 0 ${width} ${height}" role="img" aria-label="Time spent by ${granularity} for the selected period">
+        ${gridLines}
+        ${bars}
+      </svg>
+    `;
+  }
+
+  function renderSummary() {
+    const period = getSummaryPeriod();
+    if (!period) {
+      return `
+        <div class="rounded-3xl border border-sand bg-white p-6 text-center shadow-card">
+          <h2 class="font-serif text-lg font-bold text-charcoal">Choose a valid date range</h2>
+          <p class="mt-1 text-sm text-warmGray">Select both dates and make sure the end date is not before the start date.</p>
+        </div>
+      `;
+    }
+
+    const data = getSummaryData(period, Date.now());
+    const mostTimeProject = data.projects.reduce((most, entry) => (
+      !most || entry.durationMs > most.durationMs ? entry : most
+    ), null);
+    const averageMs = data.projects.length ? data.totalMs / data.projects.length : 0;
+    const projectTypes = [
+      ['Knitting', '#557A66'],
+      ['Crochet', '#C86D51'],
+      ['Other', '#B99559']
+    ];
+    const highestTypeCount = Math.max(...Object.values(data.projectCounts), 1);
+    const countBars = projectTypes.map(([type, color]) => {
+      const count = data.projectCounts[type];
+      return `
+        <div>
+          <div class="mb-1 flex items-center justify-between gap-3 text-sm">
+            <span class="font-semibold text-charcoal">${type}</span>
+            <span class="font-mono font-semibold text-warmGray tabular-nums">${count}</span>
+          </div>
+          <div class="h-2.5 overflow-hidden rounded-full bg-linenDark" role="progressbar" aria-label="${type} projects" aria-valuemin="0" aria-valuemax="${highestTypeCount}" aria-valuenow="${count}">
+            <div class="h-full rounded-full transition-all" style="width: ${count ? Math.max(3, count / highestTypeCount * 100) : 0}%; background-color: ${color};"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="space-y-4">
+        <section class="rounded-3xl border border-sand bg-white p-5 shadow-card">
+          <h2 class="font-serif text-xl font-bold text-charcoal">Your Craft Summary</h2>
+          <p class="mt-1 text-xs text-warmGray">${escapeHtml(period.label)}</p>
+          ${data.projects.length === 0 ? `
+            <p class="mt-4 rounded-2xl bg-linen px-3.5 py-3 text-sm text-warmGray">No tracked crafting time in this period yet.</p>
+          ` : ''}
+          <div class="mt-4 grid grid-cols-2 gap-3">
+            <div class="rounded-2xl bg-linen p-3.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-warmGray sm:text-[11px]">Total time</p>
+              <p class="mt-1 font-mono text-lg font-bold text-charcoal tabular-nums sm:text-xl">${formatDurationHMS(data.totalMs)}</p>
+            </div>
+            <div class="rounded-2xl bg-linen p-3.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-warmGray sm:text-[11px]">Average / project</p>
+              <p class="mt-1 font-mono text-lg font-bold text-charcoal tabular-nums sm:text-xl">${formatDurationHMS(averageMs)}</p>
+            </div>
+            <div class="rounded-2xl bg-linen p-3.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-warmGray sm:text-[11px]">Projects with time</p>
+              <p class="mt-1 font-mono text-lg font-bold text-charcoal tabular-nums sm:text-xl">${data.projects.length}</p>
+            </div>
+            <div class="min-w-0 rounded-2xl bg-linen p-3.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-warmGray sm:text-[11px]">Most time in project</p>
+              ${mostTimeProject ? `
+                <p class="mt-1 truncate text-sm font-bold text-charcoal" title="${escapeAttribute(mostTimeProject.project.name)}">${escapeHtml(mostTimeProject.project.name)}</p>
+                <p class="font-mono text-xs font-semibold text-sage tabular-nums">${formatDurationHMS(mostTimeProject.durationMs)}</p>
+              ` : '<p class="mt-1 text-sm font-semibold text-warmGray">—</p>'}
+            </div>
+          </div>
+        </section>
+
+        <section class="rounded-3xl border border-sand bg-white p-5 shadow-card">
+          <div class="mb-3">
+            <h3 class="font-serif text-lg font-bold text-charcoal">Time spent</h3>
+            <p class="text-xs text-warmGray">${data.granularity === 'day' ? 'By day' : data.granularity === 'week' ? 'By week' : data.granularity === 'month' ? 'By month' : 'By year'}</p>
+          </div>
+          <div class="overflow-x-auto">${renderSummaryTimeChart(data.buckets, data.granularity)}</div>
+        </section>
+
+        <section class="rounded-3xl border border-sand bg-white p-5 shadow-card">
+          <div class="mb-4 flex items-end justify-between gap-3">
+            <div>
+              <h3 class="font-serif text-lg font-bold text-charcoal">Projects by craft</h3>
+              <p class="text-xs text-warmGray">Projects with tracked time in this period</p>
+            </div>
+            <span class="shrink-0 rounded-full bg-linen px-2.5 py-1 text-xs font-semibold text-warmGray">${data.projects.length} total</span>
+          </div>
+          <div class="space-y-4">${countBars}</div>
+        </section>
       </div>
     `;
   }
@@ -958,11 +1277,59 @@
   // Event Listeners & Interactions
   // =========================================================================
 
+  function initializeSummaryControls() {
+    if (!['active', 'finished', 'summary'].includes(settings.currentTab)) {
+      settings.currentTab = 'active';
+    }
+    if (!['year', 'last30', 'last90', 'custom'].includes(settings.summaryRange)) {
+      settings.summaryRange = 'year';
+    }
+    els.summaryRangeSelect.value = settings.summaryRange;
+    els.summaryStartDate.value = settings.summaryStartDate;
+    els.summaryEndDate.value = settings.summaryEndDate;
+  }
+
+  function setCustomSummaryDateDefaults() {
+    const today = new Date();
+    if (!parseSummaryDate(settings.summaryStartDate)) {
+      settings.summaryStartDate = formatDateInput(new Date(today.getFullYear(), 0, 1));
+    }
+    if (!parseSummaryDate(settings.summaryEndDate)) {
+      settings.summaryEndDate = formatDateInput(today);
+    }
+    els.summaryStartDate.value = settings.summaryStartDate;
+    els.summaryEndDate.value = settings.summaryEndDate;
+  }
+
   // Tabs
   els.tabActive.addEventListener('click', () => {
     settings.currentTab = 'active';
     saveSettings();
     renderAll();
+  });
+
+  els.tabSummary.addEventListener('click', () => {
+    settings.currentTab = 'summary';
+    saveSettings();
+    renderAll();
+  });
+
+  els.summaryRangeSelect.addEventListener('change', () => {
+    settings.summaryRange = els.summaryRangeSelect.value;
+    if (settings.summaryRange === 'custom') {
+      setCustomSummaryDateDefaults();
+    }
+    saveSettings();
+    renderAll();
+  });
+
+  [els.summaryStartDate, els.summaryEndDate].forEach(input => {
+    input.addEventListener('change', () => {
+      settings.summaryStartDate = els.summaryStartDate.value;
+      settings.summaryEndDate = els.summaryEndDate.value;
+      saveSettings();
+      renderAll();
+    });
   });
 
   els.tabFinished.addEventListener('click', () => {
@@ -1219,6 +1586,7 @@
   // Boot Application
   // =========================================================================
   loadState();
+  initializeSummaryControls();
   renderAll();
   startDisplayTicker();
 })();
